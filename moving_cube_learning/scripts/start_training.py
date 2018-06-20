@@ -6,9 +6,7 @@
     Visit our website at www.theconstruct.ai
 '''
 import gym
-import time
 import numpy
-import random
 import time
 import qlearn
 from gym import wrappers
@@ -18,7 +16,7 @@ import rospy
 import rospkg
 
 # import our training environment
-import moving_cube_env
+from openai_gazebo.moving_cube import one_disk_walk
 
 
 if __name__ == '__main__':
@@ -26,7 +24,7 @@ if __name__ == '__main__':
     rospy.init_node('movingcube_gym', anonymous=True, log_level=rospy.WARN)
 
     # Create the Gym environment
-    env = gym.make('MovingCube-v0')
+    env = gym.make('MovingCubeOneDiskWalk-v0')
     rospy.loginfo ( "Gym environment done")
         
     # Set the logging system
