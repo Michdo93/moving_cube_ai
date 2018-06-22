@@ -9,7 +9,7 @@ import numpy
 from std_msgs.msg import Float64
 from sensor_msgs.msg import JointState
 from rosgraph_msgs.msg import Clock
-
+from nav_msgs.msgs import Odometry
 from gazebo_connection import GazeboConnection
 from controllers_connection import ControllersConnection
 
@@ -17,12 +17,12 @@ from gym.utils import seeding
 from gym.envs.registration import register
 
 reg = register(
-    id='MovingCube-v0',
-    entry_point='moving_cube_env:MovingCubeEnv',
+    id='OldMovingCube-v0',
+    entry_point='old_way_moving_cube_env:OldMovingCubeEnv',
     timestep_limit=1000,
     )
 
-class MovingCubeEnv(gym.Env):
+class OldMovingCubeEnv(gym.Env):
 
     def __init__(self):
         self.publishers_array = []
@@ -33,23 +33,30 @@ class MovingCubeEnv(gym.Env):
         self._seed()
         
         #get configuration parameters
-        self.wait_time = rospy.get_param('/cartpole_v0/wait_time')
+        self.wait_time = rospy.get_param('/moving_cube/wait_time')
+        self.running_step = rospy.get_param('/moving_cube/running_step')
+        self.speed_step = rospy.get_param('/moving_cube/speed_step')
+        self.init_roll_vel = rospy.get_param('/moving_cube/init_roll_vel')
 
-        self.init_internal_vars(self.init_pos)
+        self.init_internal_vars(self.init_roll_vel)
 
-        rospy.Subscriber("/cartpole_v0/joint_states", JointState, self.joints_callback)
+        rospy.Subscriber("/moving_cube/joint_states", JointState, self.joints_callback)
+        rospy.Subscriber("/moving_cube/odom", Odometry, self.odom_callback)
 
         # stablishes connection with simulator
         self.gazebo = GazeboConnection()
-        self.controllers_object = ControllersConnection(namespace="cartpole_v0")
+        self.controllers_object = ControllersConnection(namespace="moving_cube")
 
-    def init_internal_vars(self, init_pos_value):
-        self.pos = [init_pos_value]
+    def init_internal_vars(self, init_roll_vel_value):
+        self.roll_vel = [init_roll_vel_value]
         self.joints = None
 
     #always returns the current state of the joints
     def joints_callback(self, data):
         self.joints = data
+
+    def odom_callback(self, data):
+        self.odom = data
 
     def get_clock_time(self):
         self.clock_time = None
@@ -70,18 +77,21 @@ class MovingCubeEnv(gym.Env):
         # Take action
         if action == 0: #LEFT
             rospy.logwarn("GO LEFT...")
-            self.pos[0] -= self.pos_step
+            self.roll_vel[0] -= self.speed_step
         elif action == 1: #RIGHT
             rospy.logwarn("GO RIGHT...")
-            self.pos[0] += self.pos_step
+            self.roll_vel[0] += self.speed_step
+        elif action == 1: #STOP
+            rospy.logwarn("STOP...")
+            self.roll_vel[0] = 0.0
 
-        rospy.logwarn("MOVING TO POS=="+str(self.pos))
+        rospy.logwarn("MOVING TO SPEED=="+str(self.roll_vel))
 
         # 1st: unpause simulation
         rospy.logdebug("Unpause SIM...")
         self.gazebo.unpauseSim()
 
-        self.move_joints(self.pos)
+        self.move_joints(self.roll_vel)
         rospy.logdebug("Wait for some time to execute movement, time="+str(self.running_step))
         rospy.sleep(self.running_step) #wait for some time
         rospy.logdebug("DONE Wait for some time to execute movement, time=" + str(self.running_step))
@@ -103,9 +113,7 @@ class MovingCubeEnv(gym.Env):
         else:
             reward = -2000000
 
-        now = rospy.get_rostime()
-
-        return observation, reward, done, {now.to_sec()}
+        return observation, reward, done, {}
 
     def _reset(self):
 
@@ -153,12 +161,11 @@ class MovingCubeEnv(gym.Env):
     
     def observation_checks(self):
         done = False
-        data = self.joints
-        #       base_postion            base_velocity           pole angle              pole velocity
-        state = [round(data.position[1],1), round(data.velocity[1],1), round(data.position[0],3), round(data.velocity[0],3)]
-        #   pole angle  pole velocity
-        rospy.loginfo("BASEPOSITION=="+str(state[0]))
-        rospy.loginfo("POLE ANGLE==" + str(state[2]))
+        # State defined by the speed of the disk and position in the world plane
+        self.get_distance_from_point(pstart, p_end)
+        state = [round(self.joints.velocity[0],1), round(self.odom.pose.pose.position.x,1), round(self.odom.pose.pose.position.y,1)]
+        # TODO: Create Correct Observation
+
         if (self.min_base_position >= state[0] or state[0] >= self.max_base_position): #check if the base is still within the ranges of (-2, 2)
             rospy.logerr("Base Ouside Limits==>min="+str(self.min_base_position)+",pos="+str(state[0])+",max="+str(self.max_base_position))
             done = True
@@ -171,6 +178,19 @@ class MovingCubeEnv(gym.Env):
         observations = [state[2]]
 
         return observations, done, state
+
+    def get_distance_from_point(self, pstart, p_end):
+        """
+        Given a Vector3 Object, get distance from current position
+        :param p_end:
+        :return:
+        """
+        a = numpy.array((pstart.x, pstart.y, pstart.z))
+        b = numpy.array((p_end.x, p_end.y, p_end.z))
+
+        distance = numpy.linalg.norm(a - b)
+
+        return distance
 
     def get_reward_for_observations(self, state):
         """
@@ -215,8 +235,8 @@ class MovingCubeEnv(gym.Env):
         :return:
         """
         rate = rospy.Rate(10)  # 10hz
-        while (self._base_pub.get_num_connections() == 0 and not rospy.is_shutdown()):
-            rospy.logdebug("No susbribers to _base_pub yet so we wait and try again")
+        while (self._roll_vel_pub.get_num_connections() == 0 and not rospy.is_shutdown()):
+            rospy.logdebug("No susbribers to _roll_vel_pub yet so we wait and try again")
             try:
                 rate.sleep()
             except rospy.ROSInterruptException:
@@ -224,32 +244,26 @@ class MovingCubeEnv(gym.Env):
                 pass
         rospy.logdebug("_base_pub Publisher Connected")
 
-        while (self._pole_pub.get_num_connections() == 0 and not rospy.is_shutdown()):
-            rospy.logdebug("No susbribers to _pole_pub yet so we wait and try again")
-            try:
-                rate.sleep()
-            except rospy.ROSInterruptException:
-                # This is to avoid error when world is rested, time when backwards.
-                pass
-        rospy.logdebug("_pole_pub Publisher Connected")
-
         rospy.logdebug("All Publishers READY")
 
     def check_all_systems_ready(self, init=True):
-        self.base_position = None
-        while self.base_position is None and not rospy.is_shutdown():
+        self.disk_joints_data = None
+        while self.disk_joints_data is None and not rospy.is_shutdown():
             try:
-                self.base_position = rospy.wait_for_message("/cartpole_v0/joint_states", JointState, timeout=1.0)
-                rospy.logdebug("Current cartpole_v0/joint_states READY=>"+str(self.base_position))
-                if init:
-                    # We Check all the sensors are in their initial values
-                    positions_ok = all(abs(i) <= 1.0e-02 for i in self.base_position.position)
-                    velocity_ok = all(abs(i) <= 1.0e-02 for i in self.base_position.velocity)
-                    efforts_ok = all(abs(i) <= 1.0e-01 for i in self.base_position.effort)
-                    base_data_ok = positions_ok and velocity_ok and efforts_ok
-                    rospy.logdebug("Checking Init Values Ok=>" + str(base_data_ok))
+                self.disk_joints_data = rospy.wait_for_message("/moving_cube/joint_states", JointState, timeout=1.0)
+                rospy.logdebug("Current moving_cube/joint_states READY=>"+str(self.disk_joints_data))
+
             except:
-                rospy.logerr("Current cartpole_v0/joint_states not ready yet, retrying for getting joint_states")
+                rospy.logerr("Current moving_cube/joint_states not ready yet, retrying for getting joint_states")
+
+        self.cube_odom_data = None
+        while self.disk_joints_data is None and not rospy.is_shutdown():
+            try:
+                self.cube_odom_data = rospy.wait_for_message("/moving_cube/odom", Odometry, timeout=1.0)
+                rospy.logdebug("Current /moving_cube/odom READY=>" + str(self.cube_odom_data))
+
+            except:
+                rospy.logerr("Current /moving_cube/odom not ready yet, retrying for getting odom")
         rospy.logdebug("ALL SYSTEMS READY")
 
 
@@ -258,17 +272,17 @@ class MovingCubeEnv(gym.Env):
         for joint_value in joints_array:
             joint_value = Float64()
             joint_value.data = joints_array[0]
-            rospy.logdebug("Single Base JointsPos>>"+str(joint_value))
+            rospy.logdebug("Single Disk Joints Velocity>>"+str(joint_value))
             self.publishers_array[i].publish(joint_value)
             i += 0
 
 
     def set_init_pose(self):
         """
-        Sets joints to initial position [0,0,0]
+        Sets Roll Disk to initial vel [0.0]
         :return:
         """
         self.check_publishers_connection()
         # Reset Internal pos variable
-        self.init_internal_vars(self.init_pos)
-        self.move_joints(self.pos)
+        self.init_internal_vars(self.init_roll_vel)
+        self.move_joints(self.roll_vel)

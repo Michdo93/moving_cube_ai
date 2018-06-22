@@ -1,0 +1,3 @@
+<launch>
+    <include file="$(find moving_cube_description)/launch/main.launch" />
+</launch>

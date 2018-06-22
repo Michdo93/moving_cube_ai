@@ -16,7 +16,7 @@ import rospy
 import rospkg
 
 # import our training environment
-from openai_gazebo.moving_cube import one_disk_walk
+import old_way_moving_cube_env
 
 
 if __name__ == '__main__':
@@ -24,7 +24,7 @@ if __name__ == '__main__':
     rospy.init_node('movingcube_gym', anonymous=True, log_level=rospy.WARN)
 
     # Create the Gym environment
-    env = gym.make('MovingCubeOneDiskWalk-v0')
+    env = gym.make('OldMovingCube-v0')
     rospy.loginfo ( "Gym environment done")
         
     # Set the logging system
@@ -69,8 +69,6 @@ if __name__ == '__main__':
         observation = env.reset()
         state = ''.join(map(str, observation))
         
-        # Show on screen the actual situation of the robot
-        #env.render()
         episode_time = rospy.get_rostime().to_sec()
         # for each episode, we test the robot for nsteps
         for i in range(nsteps):
@@ -80,13 +78,6 @@ if __name__ == '__main__':
             rospy.loginfo ("Next action is:%d", action)
             # Execute the action in the environment and get feedback
             observation, reward, done, info = env.step(action)
-            time_in_step = info.pop()
-            delta = time_in_step - episode_time
-            if delta > 0.009:
-                rospy.logdebug("############### Time STEP=>" + str(delta))
-            else:
-                rospy.loginfo("############### Time STEP=>" + str(delta))
-            episode_time = time_in_step
 
             rospy.loginfo(str(observation) + " " + str(reward))
             cumulated_reward += reward
