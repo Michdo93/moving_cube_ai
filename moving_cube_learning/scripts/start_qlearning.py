@@ -83,7 +83,8 @@ if __name__ == '__main__':
             rospy.logwarn("# state we were=>" + str(state))
             rospy.loginfo("# action that we took=>" + str(action))
             rospy.loginfo("# reward that action gave=>" + str(reward))
-            rospy.loginfo("# State in which we will start nect step=>" + str(nextState))
+            rospy.loginfo("# episode cumulated_reward=>" + str(cumulated_reward))
+            rospy.loginfo("# State in which we will start next step=>" + str(nextState))
             qlearn.learn(state, action, reward, nextState)
 
             if not (done):
@@ -93,7 +94,7 @@ if __name__ == '__main__':
                 last_time_steps = numpy.append(last_time_steps, [int(i + 1)])
                 break
             rospy.loginfo("############### END Step=>" + str(i))
-            # raw_input("Next Step...PRESS KEY")
+            #raw_input("Next Step...PRESS KEY")
             # rospy.sleep(2.0)
         m, s = divmod(int(time.time() - start_time), 60)
         h, m = divmod(m, 60)
