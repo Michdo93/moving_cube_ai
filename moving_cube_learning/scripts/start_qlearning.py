@@ -11,6 +11,22 @@ import rospkg
 # import our training environment
 from openai_gazebo.moving_cube import one_disk_walk
 
+
+def convert_obs_to_state(observations):
+    """
+    Converts the observations used for reward and so on to the essentials for the robot state
+    In this case we only need the orientation of the cube and the speed of the disc.
+    The distance doesnt condition at all the actions
+    """
+    disk_roll_vel = observations[0]
+    # roll_angle = observations[2]
+    y_linear_speed = observations[4]
+    yaw_angle = observations[5]
+
+    state_converted = [disk_roll_vel, y_linear_speed, yaw_angle]
+
+    return state_converted
+
 if __name__ == '__main__':
 
     rospy.init_node('movingcube_gym_qlearn', anonymous=True, log_level=rospy.INFO)
@@ -59,7 +75,8 @@ if __name__ == '__main__':
 
         # Initialize the environment and get first state of the robot
         observation = env.reset()
-        state = ''.join(map(str, observation))
+        simplified_observations = convert_obs_to_state(observation)
+        state = ''.join(map(str, simplified_observations))
 
         # Show on screen the actual situation of the robot
         # env.render()
@@ -77,7 +94,9 @@ if __name__ == '__main__':
             if highest_reward < cumulated_reward:
                 highest_reward = cumulated_reward
 
-            nextState = ''.join(map(str, observation))
+            simplified_observations = convert_obs_to_state(observation)
+
+            nextState = ''.join(map(str, simplified_observations))
 
             # Make the algorithm learn based on the results
             rospy.logwarn("# state we were=>" + str(state))
